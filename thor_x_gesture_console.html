@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>THOR-X Stark Gesture Console</title>
+<style>
+:root{color-scheme:dark;--cyan:#53dfff;--bg:#07111d;--panel:#101f30;--muted:#91a9bd}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 0,#16334a 0,#07111d 55%);color:#eaf8ff;font:16px system-ui,sans-serif;padding:18px}
+main{max-width:720px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--cyan);font-weight:800;letter-spacing:1px}
+h1{text-align:center;color:var(--cyan);font-size:2.4rem;margin:20px 0 2px}.sub{text-align:center;color:var(--muted);font-size:.8rem;letter-spacing:2px}
+.panel{background:#101f30dd;border:1px solid #28506b;border-radius:18px;padding:16px;margin:16px 0;box-shadow:0 12px 35px #0005}
+.status{text-align:center;font-size:1.7rem;font-weight:800;color:var(--cyan);padding:8px}
+.small{color:var(--muted);font-size:.88rem;text-align:center}
+.camera{position:relative;overflow:hidden;border-radius:14px;background:#02070c;aspect-ratio:4/3}
+video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;transform:scaleX(-1)}
+button{border:0;border-radius:12px;padding:13px 16px;font-weight:800;font-size:1rem;background:#164c68;color:white;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stop{grid-column:1/-1;background:#8e2837}.reset{background:#26384a}
+.badge{border:1px solid #28506b;border-radius:99px;padding:5px 10px;font-size:.75rem;color:var(--cyan)}
+.row{display:flex;justify-content:space-between;gap:12px;margin:8px 0}.note{font-size:.85rem;color:var(--muted);line-height:1.5}
+.good{color:#74e6a3}.warn{color:#ffd27a}
+@media(max-width:420px){body{padding:12px}.actions{grid-template-columns:1fr}.stop{grid-column:auto}}
+</style>
+</head>
+<body><main>
+<div class="top"><span>⚡ STARK INDUSTRIES</span><span class="badge" id="connection">CAMERA OFF</span></div>
+<h1>THOR-X</h1><div class="sub">GESTURE CONTROL CONSOLE · V1.1</div>
+<section class="panel">
+ <div class="small">CURRENT COMMAND</div><div class="status" id="status">STANDBY</div>
+ <div class="small" id="detail">Start the camera to begin gesture recognition.</div>
+</section>
+<section class="panel">
+ <div class="camera"><video id="video" autoplay playsinline muted></video><canvas id="canvas"></canvas></div>
+ <div class="row"><span class="small">Detected gesture</span><strong id="gesture">None</strong></div>
+ <div class="row"><span class="small">Recognition</span><strong id="confidence">--</strong></div>
+ <div class="actions">
+  <button id="start">START CAMERA</button><button id="stopCamera" class="reset" disabled>TURN CAMERA OFF</button>
+  <button id="emergency" class="stop">✋ EMERGENCY STOP</button>
+ </div>
+</section>
+<section class="panel">
+ <div class="row"><span>✌️ Two fingers / Victory</span><strong>SUMMON</strong></div>
+ <div class="row"><span>✋ Open palm</span><strong>STOP</strong></div>
+ <div class="row"><span>✊ Closed fist</span><strong>RETURN</strong></div>
+ <p class="note">This is a screen-only simulator. It does not control, launch, or move a physical object. Keep the phone steady and your hand fully visible in good light.</p>
+ <p class="note warn">Camera access usually requires this page to be opened from a secure HTTPS website. If you open the downloaded file directly and the camera is blocked, use an HTTPS hosting/editor service.</p>
+</section>
+</main>
+<script type="module">
+import { GestureRecognizer, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const video=document.getElementById("video"), canvas=document.getElementById("canvas"), ctx=canvas.getContext("2d");
+const statusEl=document.getElementById("status"), detail=document.getElementById("detail"), gestureEl=document.getElementById("gesture"), confidence=document.getElementById("confidence"), connection=document.getElementById("connection");
+const start=document.getElementById("start"), stopCamera=document.getElementById("stopCamera"), emergency=document.getElementById("emergency");
+let recognizer=null, stream=null, running=false, lastVideoTime=-1, lastCommandAt=0;
+function command(mode, explanation){
+ statusEl.textContent=mode; detail.textContent=explanation;
+ statusEl.style.color=mode==="STOP"?"#ff7585":"#53dfff";
+}
+async function setup(){
+ start.disabled=true; detail.textContent="Loading hand-recognition model…";
+ try{
+  const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  recognizer=await GestureRecognizer.createFromOptions(vision,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",delegate:"CPU"},runningMode:"VIDEO",numHands:1});
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:640,height:480},audio:false});
+  video.srcObject=stream; await video.play(); running=true; connection.textContent="CAMERA ONLINE"; connection.style.color="#74e6a3"; stopCamera.disabled=false; start.textContent="CAMERA RUNNING"; start.disabled=true;
+  requestAnimationFrame(loop);
+ }catch(e){detail.textContent="Could not start: "+e.message+". Check HTTPS, camera permission, and internet."; start.disabled=false;connection.textContent="SETUP ERROR";}
+}
+function loop(){
+ if(!running)return;
+ if(video.readyState>=2 && video.currentTime!==lastVideoTime){
+  lastVideoTime=video.currentTime; canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const result=recognizer.recognizeForVideo(video,performance.now());
+  if(result.landmarks?.length){
+   const draw=new DrawingUtils(ctx);
+   for(const lm of result.landmarks) draw.drawConnectors(lm,GestureRecognizer.HAND_CONNECTIONS,{color:"#53dfff",lineWidth:3});
+   for(const lm of result.landmarks) draw.drawLandmarks(lm,{color:"#ffffff",lineWidth:1,radius:3});
+  }
+  const top=result.gestures?.[0]?.[0];
+  if(top && top.categoryName!=="None"){
+   const name=top.categoryName; gestureEl.textContent=name.replaceAll("_"," ");
+   confidence.textContent=Math.round(top.score*100)+"%";
+   const now=Date.now();
+   if(now-lastCommandAt>1000 && top.score>.65){
+    if(name==="Victory"){command("SUMMON","Two-finger gesture recognised. Virtual summon command.");lastCommandAt=now;}
+    else if(name==="Open_Palm"){command("STOP","Open-palm gesture recognised. Virtual stop command.");lastCommandAt=now;}
+    else if(name==="Closed_Fist"){command("RETURN","Closed-fist gesture recognised. Virtual return command.");lastCommandAt=now;}
+   }
+  }else{gestureEl.textContent="None";confidence.textContent="--";}
+ }
+ requestAnimationFrame(loop);
+}
+function off(){
+ running=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
+ if(recognizer){recognizer.close();recognizer=null}
+ ctx.clearRect(0,0,canvas.width,canvas.height);connection.textContent="CAMERA OFF";stopCamera.disabled=true;start.disabled=false;start.textContent="START CAMERA";gestureEl.textContent="None";confidence.textContent="--";command("STANDBY","Camera is off.");
+}
+start.addEventListener("click",setup);stopCamera.addEventListener("click",off);
+emergency.addEventListener("click",()=>command("STOP","Manual emergency stop. Screen simulation only."));
+window.addEventListener("pagehide",off);
+</script></body></html>
